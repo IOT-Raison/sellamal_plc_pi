@@ -59,6 +59,8 @@ public class PackingService {
     @Value("${packing.set-weight-type:FLOAT32}") private String setWeightType;
     @Value("${packing.totalizer-type:FLOAT32}") private String totalizerType;
     @Value("${packing.bag-count-type:FLOAT32}") private String bagCountType;
+    /** A bag weight further than this fraction from the set weight is not recorded (0.5 = +/-50 %). */
+    @Value("${packing.plausible-weight-band:0.5}") private double plausibleBand;
     @Value("${modbus.address-base:40001}") private int addressBase;
     @Value("${modbus.word-order:ABCD}") private String wordOrder;
     @Value("${modbus.unit-id:1}") private int unitId;
@@ -146,10 +148,20 @@ public class PackingService {
             long bags = s.bagCount() - lastBagCount;
             double weight = s.totalizer() - lastTotalizer;
             if (bags > 0 && weight >= 0) {
-                bagWeight = round3(weight / bags);
-                if (bags > 1) {
-                    log.warn("{} bags since last reading (bag count {} -> {}); bagWeight is the average",
-                            bags, lastBagCount, s.bagCount());
+                double avg = weight / bags;
+                double sw = s.setWeight();
+                if (sw > 0 && (avg < sw * (1 - plausibleBand) || avg > sw * (1 + plausibleBand))) {
+                    // e.g. the Pi was off while bags were packed and a counter was reset meanwhile:
+                    // the totalizer difference does not belong to these bags, so do not invent a weight
+                    log.warn("Implausible bag weight {} kg for set weight {} kg ({} bags, bag count {} -> {},"
+                            + " totalizer {} -> {}); bagWeight not recorded",
+                            round3(avg), sw, bags, lastBagCount, s.bagCount(), lastTotalizer, s.totalizer());
+                } else {
+                    bagWeight = round3(avg);
+                    if (bags > 1) {
+                        log.warn("{} bags since last reading (bag count {} -> {}); bagWeight is the average",
+                                bags, lastBagCount, s.bagCount());
+                    }
                 }
             } else {
                 log.warn("Counter reset (bag count {} -> {}, totalizer {} -> {}); bagWeight not calculated",
