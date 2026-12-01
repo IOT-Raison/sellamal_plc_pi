@@ -158,16 +158,17 @@ public class PackingService {
             long bags = s.bagCount() - lastBagCount;
             double weight = s.totalizer() - lastTotalizer;
             if (bags > 0 && weight >= 0) {
-                bagsInRecord = (int) Math.min(bags, 10_000);
                 double avg = weight / bags;
                 double sw = s.setWeight();
                 if (sw > 0 && (avg < sw * (1 - plausibleBand) || avg > sw * (1 + plausibleBand))) {
-                    // e.g. the Pi was off while bags were packed and a counter was reset meanwhile:
-                    // the totalizer difference does not belong to these bags, so do not invent a weight
-                    log.warn("Implausible bag weight {} kg for set weight {} kg ({} bags, bag count {} -> {},"
-                            + " totalizer {} -> {}); bagWeight not recorded",
-                            round3(avg), sw, bags, lastBagCount, s.bagCount(), lastTotalizer, s.totalizer());
+                    // Counters jumped in a way that does not fit the set weight: most likely a switch
+                    // between two recipes with the SAME set weight (each recipe has its own counters).
+                    // Treat it as a new starting point: count no bags and record no weight.
+                    log.warn("Counters jumped inconsistently (bag count {} -> {}, totalizer {} -> {}, {} kg/bag"
+                            + " for set weight {} kg): treated as recipe change / new starting point",
+                            lastBagCount, s.bagCount(), lastTotalizer, s.totalizer(), round3(avg), sw);
                 } else {
+                    bagsInRecord = (int) Math.min(bags, 10_000);
                     bagWeight = round3(avg);
                     if (bags > 1) {
                         log.warn("{} bags since last reading (bag count {} -> {}); bagWeight is the average",
