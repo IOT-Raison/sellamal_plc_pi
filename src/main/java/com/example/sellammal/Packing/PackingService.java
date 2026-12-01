@@ -61,6 +61,8 @@ public class PackingService {
     @Value("${packing.bag-count-type:FLOAT32}") private String bagCountType;
     /** A bag weight further than this fraction from the set weight is not recorded (0.5 = +/-50 %). */
     @Value("${packing.plausible-weight-band:0.5}") private double plausibleBand;
+    /** Bag count sent/shown = PLC counter modulo this (10000 = last 4 digits, as on the HMI). 0 = full counter. */
+    @Value("${packing.bag-count-display-modulo:0}") private long displayModulo;
     @Value("${modbus.address-base:40001}") private int addressBase;
     @Value("${modbus.word-order:ABCD}") private String wordOrder;
     @Value("${modbus.unit-id:1}") private int unitId;
@@ -145,6 +147,7 @@ public class PackingService {
         }
 
         Double bagWeight = null;
+        int bagsInRecord = 0;   // 0 = starting point (first reading, recipe change, counter reset)
         // Each recipe has its OWN totalizer and bag count in the PLC: when the recipe / set weight
         // changes, the registers jump to the other recipe's counters. Never subtract across that.
         boolean batchChanged = lastBatchId != null && !lastBatchId.equals(batchId);
@@ -155,6 +158,7 @@ public class PackingService {
             long bags = s.bagCount() - lastBagCount;
             double weight = s.totalizer() - lastTotalizer;
             if (bags > 0 && weight >= 0) {
+                bagsInRecord = (int) Math.min(bags, 10_000);
                 double avg = weight / bags;
                 double sw = s.setWeight();
                 if (sw > 0 && (avg < sw * (1 - plausibleBand) || avg > sw * (1 + plausibleBand))) {
@@ -177,7 +181,7 @@ public class PackingService {
         }
 
         PackingRecord r = new PackingRecord(now.format(DT), deviceId, batchId,
-                s.setWeight(), s.totalizer(), s.bagCount(), bagWeight);
+                s.setWeight(), s.totalizer(), displayCount(s.bagCount()), bagsInRecord, bagWeight);
         saveLast(s.bagCount(), s.totalizer(), batchId);
 
         if (apiUrl == null || apiUrl.isBlank()) {
@@ -199,7 +203,8 @@ public class PackingService {
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
         m.put("setWeight", s.setWeight());
         m.put("totalizer", s.totalizer());
-        m.put("bagCount", s.bagCount());
+        m.put("bagCount", displayCount(s.bagCount()));
+        m.put("plcBagCount", s.bagCount());
         m.put("currentBatch", batches.currentBatchId());
         m.put("lastLoggedBagCount", lastBagCount);
         m.put("lastLoggedTotalizer", lastTotalizer);
@@ -318,6 +323,11 @@ public class PackingService {
         } catch (Exception ex) {
             log.error("Could not save {}: {}", lastFile, ex.getMessage());
         }
+    }
+
+    /** Bag count as shown on the HMI (e.g. 22359 -> 2359 with modulo 10000). */
+    private long displayCount(long plcCount) {
+        return displayModulo > 0 ? Math.floorMod(plcCount, displayModulo) : plcCount;
     }
 
     private static double round3(double v) {
