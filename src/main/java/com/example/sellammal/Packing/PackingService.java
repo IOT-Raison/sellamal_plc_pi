@@ -68,6 +68,7 @@ public class PackingService {
     // Last seen bag count / totalizer (persisted so a restart keeps bag weights correct)
     private Long lastBagCount;
     private Double lastTotalizer;
+    private String lastBatchId;
     private boolean lastLoaded;
     private int consecutiveFailures;
     private volatile boolean blockReadRefused;
@@ -144,7 +145,13 @@ public class PackingService {
         }
 
         Double bagWeight = null;
-        if (lastBagCount != null && lastTotalizer != null) {
+        // Each recipe has its OWN totalizer and bag count in the PLC: when the recipe / set weight
+        // changes, the registers jump to the other recipe's counters. Never subtract across that.
+        boolean batchChanged = lastBatchId != null && !lastBatchId.equals(batchId);
+        if (batchChanged) {
+            log.info("Batch changed {} -> {} (recipe / set weight); bag count {} and totalizer {} are the new starting point",
+                    lastBatchId, batchId, s.bagCount(), s.totalizer());
+        } else if (lastBagCount != null && lastTotalizer != null) {
             long bags = s.bagCount() - lastBagCount;
             double weight = s.totalizer() - lastTotalizer;
             if (bags > 0 && weight >= 0) {
@@ -171,7 +178,7 @@ public class PackingService {
 
         PackingRecord r = new PackingRecord(now.format(DT), deviceId, batchId,
                 s.setWeight(), s.totalizer(), s.bagCount(), bagWeight);
-        saveLast(s.bagCount(), s.totalizer());
+        saveLast(s.bagCount(), s.totalizer(), batchId);
 
         if (apiUrl == null || apiUrl.isBlank()) {
             log.info("Bag (not uploaded, packing.api.url empty): {}", r);
@@ -283,6 +290,7 @@ public class PackingService {
                 }
                 lastBagCount = Long.valueOf(p.getProperty("bagCount"));
                 lastTotalizer = Double.valueOf(p.getProperty("totalizer"));
+                lastBatchId = p.getProperty("batchId");
                 log.info("Resumed packing at bag count {}, totalizer {}", lastBagCount, lastTotalizer);
             }
         } catch (Exception ex) {
@@ -290,14 +298,18 @@ public class PackingService {
         }
     }
 
-    private void saveLast(long bagCount, double totalizer) {
+    private void saveLast(long bagCount, double totalizer, String batchId) {
         lastBagCount = bagCount;
         lastTotalizer = totalizer;
+        lastBatchId = batchId;
         try {
             Files.createDirectories(lastFile.getParent());
             Properties p = new Properties();
             p.setProperty("bagCount", Long.toString(bagCount));
             p.setProperty("totalizer", Double.toString(totalizer));
+            if (batchId != null) {
+                p.setProperty("batchId", batchId);
+            }
             Path tmp = lastFile.resolveSibling("packing-last.properties.tmp");
             try (var w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 p.store(w, "Last logged bag");
