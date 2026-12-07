@@ -3,24 +3,20 @@ package com.example.sellammal.Packing;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
 /**
- * One record per bag-count change, as sent to the packing API:
- * {"dateTime":"2026-11-20 12:47:05","deviceId":23,"batchId":"261120124525",
- *  "setWeight":25.0,"totalizer":12345.5,"bagCount":241,"bags":1,"bagWeight":25.04}
+ * One packing reading, as sent to the packing API:
+ * {"dateTime":"2026-12-07 13:20:05","deviceId":23,"batchId":"26120713185.03",
+ *  "setWeight":5.03,"totalizer":111864.375,"bagCount":22359}
  *
- * bagCount = bag counter as shown on the HMI (last 4 digits of the PLC counter, see
- * packing.bag-count-display-modulo); bags = bags this record covers (0 = starting point).
- *
- * bagWeight = (totalizer - previous totalizer) / (bagCount - previous bagCount);
- * null when it cannot be calculated (first ever reading, or a counter reset).
+ * totalizer and bagCount are the PLC's running counters of the recipe with this set weight
+ * (full values, never reset per batch). The cloud computes batch totals from differences.
+ * dateTime = time of the latest bag count change (or of the set-weight change for a batch start).
  */
-@JsonPropertyOrder({"dateTime", "deviceId", "batchId", "setWeight", "totalizer", "bagCount", "bags", "bagWeight"})
+@JsonPropertyOrder({"dateTime", "deviceId", "batchId", "setWeight", "totalizer", "bagCount"})
 public record PackingRecord(
         String dateTime,
         int deviceId,
         String batchId,
         double setWeight,
         double totalizer,
-        long bagCount,
-        int bags,
-        Double bagWeight) {
+        long bagCount) {
 }
