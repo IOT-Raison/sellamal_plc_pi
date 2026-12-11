@@ -1,6 +1,9 @@
 package com.example.sellammal.Service;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +28,11 @@ public class MFMReadingServiceImpl implements MFMReadingService {
 
     private static final Logger log =
             LoggerFactory.getLogger(MFMReadingServiceImpl.class);
+    private static final DateTimeFormatter RECORDED_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    /** Plant time zone for recorded_at. */
+    @Value("${meter.zone:Asia/Kolkata}")
+    private String zone;
 
     /** 40001 -> offset 0. Set to 40000 if every value comes out shifted by one register. */
     @Value("${modbus.address-base:40001}")
@@ -61,6 +69,7 @@ public class MFMReadingServiceImpl implements MFMReadingService {
 
         synchronized (plcConnections.lockFor(config.getPlc())) {
 
+            String recordedAt = LocalDateTime.now(ZoneId.of(zone)).format(RECORDED_AT);
             Reader r = new Reader(config, unitId);
             MeterData d = new MeterData();
 
@@ -120,7 +129,7 @@ public class MFMReadingServiceImpl implements MFMReadingService {
                         config.getMeterName(), r.failCount, r.firstError);
             }
 
-            return new CloudPayload(config.getDeviceId(), d);
+            return new CloudPayload(config.getDeviceId(), recordedAt, d);
         }
     }
 
